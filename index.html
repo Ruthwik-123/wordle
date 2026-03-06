@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Discord Wordle Deathmatch</title>
+    <style>
+      body {
+        font-family: "Arial", sans-serif;
+        background-color: #121213;
+        color: white;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+      }
+      h1 {
+        margin-bottom: 10px;
+        font-weight: bold;
+        letter-spacing: 2px;
+      }
+      #board {
+        display: grid;
+        grid-template-columns: repeat(5, 60px);
+        grid-gap: 5px;
+        margin-bottom: 20px;
+      }
+      .tile {
+        width: 60px;
+        height: 60px;
+        border: 2px solid #3a3a3c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 32px;
+        font-weight: bold;
+        text-transform: uppercase;
+      }
+      .correct {
+        background-color: #538d4e;
+        border-color: #538d4e;
+      }
+      .present {
+        background-color: #b59f3b;
+        border-color: #b59f3b;
+      }
+      .absent {
+        background-color: #3a3a3c;
+        border-color: #3a3a3c;
+      }
+      #victory-box {
+        display: none;
+        background: #272729;
+        padding: 20px;
+        border-radius: 8px;
+        text-align: center;
+        max-width: 400px;
+        border: 2px solid #538d4e;
+      }
+      textarea {
+        width: 100%;
+        height: 80px;
+        background: #121213;
+        color: #00ff00;
+        border: none;
+        padding: 10px;
+        font-family: monospace;
+        font-size: 12px;
+        resize: none;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>DEATHMATCH</h1>
+    <div id="board"></div>
+
+    <div id="victory-box">
+      <h2 style="color: #538d4e; margin-top: 0">🏆 YOU SURVIVED</h2>
+      <p>Copy this 120-character encrypted key and paste it into Discord to claim your win:</p>
+      <textarea id="victory-code" readonly></textarea>
+    </div>
+
+    <script>
+      // 1. Decode the target word from the URL
+      const params = new URLSearchParams(window.location.search);
+      const encodedData = params.get("q");
+      let targetWord = "SQUAD"; // Fallback
+
+      if (encodedData) {
+        // The bot sends randomHex(10) + Hex(Word) + randomHex(10)
+        const hexWord = encodedData.substring(10, 20);
+        let decoded = "";
+        for (let i = 0; i < hexWord.length; i += 2) {
+          decoded += String.fromCharCode(parseInt(hexWord.substr(i, 2), 16));
+        }
+        targetWord = decoded.toUpperCase();
+      }
+
+      // 2. Game Setup
+      const board = document.getElementById("board");
+      let currentGuess = "";
+      let guesses = [];
+      const MAX_GUESSES = 6;
+      let gameOver = false;
+
+      // Draw empty grid
+      for (let i = 0; i < 30; i++) {
+        let tile = document.createElement("div");
+        tile.className = "tile";
+        tile.id = "tile-" + i;
+        board.appendChild(tile);
+      }
+
+      // 3. Game Logic
+      document.addEventListener("keydown", (e) => {
+        if (gameOver) return;
+
+        if (e.key === "Enter" && currentGuess.length === 5) {
+          submitGuess();
+        } else if (e.key === "Backspace") {
+          currentGuess = currentGuess.slice(0, -1);
+          updateGrid();
+        } else if (/^[a-zA-Z]$/.test(e.key) && currentGuess.length < 5) {
+          currentGuess += e.key.toUpperCase();
+          updateGrid();
+        }
+      });
+
+      function updateGrid() {
+        const startIndex = guesses.length * 5;
+        for (let i = 0; i < 5; i++) {
+          const tile = document.getElementById("tile-" + (startIndex + i));
+          tile.innerText = currentGuess[i] || "";
+        }
+      }
+
+      function submitGuess() {
+        const startIndex = guesses.length * 5;
+        let targetLetters = targetWord.split("");
+
+        // Color logic
+        for (let i = 0; i < 5; i++) {
+          let tile = document.getElementById("tile-" + (startIndex + i));
+          let letter = currentGuess[i];
+
+          if (letter === targetLetters[i]) {
+            tile.classList.add("correct");
+            targetLetters[i] = null; // consume letter
+          } else if (targetLetters.includes(letter)) {
+            tile.classList.add("present");
+            targetLetters[targetLetters.indexOf(letter)] = null;
+          } else {
+            tile.classList.add("absent");
+          }
+        }
+
+        if (currentGuess === targetWord) {
+          gameOver = true;
+          generateVictoryCode();
+        } else {
+          guesses.push(currentGuess);
+          currentGuess = "";
+          if (guesses.length === MAX_GUESSES) alert("💀 You died. Close the tab.");
+        }
+      }
+
+      // 4. Cryptographic Victory Code Generator
+      function generateVictoryCode() {
+        document.getElementById("board").style.display = "none";
+        document.getElementById("victory-box").style.display = "block";
+
+        const charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        const randomStr = (len) => Array.from({ length: len }, () => charset[Math.floor(Math.random() * charset.length)]).join("");
+
+        // Convert "SQUAD-WIN" to Hex
+        const secretPayload = targetWord + "-WIN";
+        let hexPayload = "";
+        for (let i = 0; i < secretPayload.length; i++) {
+          hexPayload += secretPayload.charCodeAt(i).toString(16).toUpperCase();
+        }
+
+        // Pad it to exactly 20 characters (SQUAD-WIN is 9 chars -> 18 hex chars. Add '00')
+        hexPayload = hexPayload.padEnd(20, "0");
+
+        // Assemble the 120 character string
+        // 40 random + 20 payload + 60 random = 120 exact.
+        const finalCode = randomStr(40) + hexPayload + randomStr(60);
+
+        document.getElementById("victory-code").value = finalCode;
+      }
+    </script>
+  </body>
+</html>
